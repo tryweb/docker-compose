@@ -1,9 +1,9 @@
 #!/bin/sh
 
-# Alpine Linux 3.19 to 3.24 升級腳本 (逐步升級)
+# Alpine Linux 3.19 to 3.25 升級腳本 (逐步升級)
 # 使用方法: ./alpine_upgrade.sh (需要 root 權限執行)
 # 注意: 請確保有足夠的磁碟空間和網路連線
-# 此腳本會執行 3.19 → 3.20 → 3.21 → 3.22 → 3.23 → 3.24 的逐步升級
+# 此腳本會執行 3.19 → 3.20 → 3.21 → 3.22 → 3.23 → 3.24 → 3.25 的逐步升級
 
 set -eu  # 嚴格模式：遇到錯誤立即停止
 
@@ -18,8 +18,8 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # 升級路徑定義
-UPGRADE_PATH="3.19 3.20 3.21 3.22 3.23 3.24"
-TARGET_VERSION="3.24"
+UPGRADE_PATH="3.19 3.20 3.21 3.22 3.23 3.24 3.25"
+TARGET_VERSION="3.25"
 
 # 日志函數
 log_info() {
@@ -69,9 +69,9 @@ check_current_version() {
     log_info "當前版本: $current_version"
     
     # 檢查是否為支援的起始版本
-    if ! echo "$current_version" | grep -E "^3\.(19|20|21|22|23)\."; then
+    if ! echo "$current_version" | grep -E "^3\.(19|20|21|22|23|24)\."; then
         log_error "當前版本不在支援的升級範圍內"
-        log_info "此腳本支援從 3.19.x, 3.20.x, 3.21.x, 3.22.x 或 3.23.x 升級到 3.24.x"
+        log_info "此腳本支援從 3.19.x, 3.20.x, 3.21.x, 3.22.x, 3.23.x 或 3.24.x 升級到 3.25.x"
         log_info "當前版本: $current_version"
         exit 1
     fi
@@ -257,6 +257,21 @@ upgrade_to_version() {
             log_warning "以確保新的 GRUB 版本正確安裝到磁碟，否則系統可能無法正常開機"
         fi
     fi
+
+    # 特別處理 3.25：PostgreSQL 16 已移除 + GRUB 2.16
+    if [ "$target_ver" = "3.25" ]; then
+        log_info "檢查 PostgreSQL 16 套件..."
+        if apk info -e postgresql16 >/dev/null 2>&1; then
+            log_error "偵測到 postgresql16，但 Alpine 3.25 已移除 PostgreSQL 16"
+            log_error "請先遷移到 PostgreSQL 17/18/19 再升級，否則升級將失敗"
+            return 1
+        fi
+        log_info "檢查 GRUB 套件..."
+        if apk info -e grub >/dev/null 2>&1; then
+            log_warning "Alpine 3.25 包含 GRUB 2.16，升級後請務必執行 grub-install"
+            log_warning "以確保新的 GRUB 版本正確安裝到磁碟，否則系統可能無法正常開機"
+        fi
+    fi
     
     # 驗證升級
     local new_version=$(cat /etc/alpine-release)
@@ -278,6 +293,14 @@ upgrade_to_version() {
             log_info "  - GCC 15.2, LLVM 22, Rust 1.96"
             log_info "  - Node.js 24.16 LTS, Go 1.26"
             log_info "  - /usr merge 目錄佈局支援 (可選)"
+        fi
+        if [ "$target_ver" = "3.25" ]; then
+            log_info "Alpine Linux 3.25.0 重要更新:"
+            log_info "  - Linux kernel 7.3 (linux-lts 自 6.18 升級，樹莓派維持 6.18)"
+            log_info "  - GRUB 2.16 (升級後需執行 grub-install)"
+            log_info "  - PostgreSQL 19 為預設版，PostgreSQL 16 已移除 (需先遷移)"
+            log_info "  - LLVM 23, Rust 1.100, Go 1.27"
+            log_info "  - Node.js 26.13 LTS, GNOME 51, KDE Plasma 6.8"
         fi
         
         return 0
@@ -394,7 +417,7 @@ cleanup() {
 reboot_prompt() {
     log_info "多版本升級完成，強烈建議重新啟動系統以確保所有變更生效"
     log_warning "由於進行了多個版本的升級，重新啟動是必要的"
-    log_warning "特別是升級到 3.24 包含了 Linux kernel 6.18 LTS 和其他重要更新"
+    log_warning "特別是升級到 3.25 包含了 Linux kernel 7.3 和其他重要更新"
     
     if [ "$SILENT_MODE" = "true" ]; then
         log_info "Silent mode: 自動重新啟動..."
@@ -448,6 +471,9 @@ show_upgrade_plan() {
             if [ "$version" = "3.24" ]; then
                 log_warning "    → 包含 GRUB 2.14 和 Linux kernel 6.18 LTS"
             fi
+            if [ "$version" = "3.25" ]; then
+                log_warning "    → 包含 Linux kernel 7.3、GRUB 2.16，PostgreSQL 16 已移除"
+            fi
             step=$((step + 1))
         elif [ "$version" = "$current_major" ]; then
             need_upgrade=true
@@ -459,7 +485,7 @@ show_upgrade_plan() {
     done
     
     log_warning "此升級過程可能需要 30-60 分鐘，請耐心等待"
-    log_warning "Alpine 3.23 包含 apk-tools v3 重大更新，3.24 包含 GRUB 2.14，請確保備份重要資料"
+    log_warning "Alpine 3.23 包含 apk-tools v3 重大更新，3.24 包含 GRUB 2.14，3.25 包含 kernel 7.3/GRUB 2.16/PG16 移除，請確保備份重要資料"
     
     if [ "$SILENT_MODE" = "true" ]; then
         log_info "Silent mode: 自動確認升級"
@@ -512,7 +538,7 @@ main() {
 
 # 顯示使用說明
 show_usage() {
-    echo "Alpine Linux 3.19/3.20/3.21/3.22/3.23 to 3.24 升級腳本"
+    echo "Alpine Linux 3.19/3.20/3.21/3.22/3.23/3.24 to 3.25 升級腳本"
     echo "使用方法: ./alpine_upgrade.sh [選項] (需要 root 權限)"
     echo ""
     echo "選項:"
@@ -523,23 +549,24 @@ show_usage() {
     echo "1. 檢查當前系統版本和資源"
     echo "2. 規劃逐步升級路徑"
     echo "3. 備份重要檔案"
-    echo "4. 執行逐步安全升級 (3.19→3.20→3.21→3.22→3.23→3.24)"
+    echo "4. 執行逐步安全升級 (3.19→3.20→3.21→3.22→3.23→3.24→3.25)"
     echo "5. 驗證每個步驟的升級結果"
     echo "6. 提供重新啟動選項"
     echo ""
     echo "支援的升級路徑:"
-    echo "- Alpine 3.19.x → 3.24.x"
-    echo "- Alpine 3.20.x → 3.24.x"  
-    echo "- Alpine 3.21.x → 3.24.x"
-    echo "- Alpine 3.22.x → 3.24.x"
-    echo "- Alpine 3.23.x → 3.24.x"
+    echo "- Alpine 3.19.x → 3.25.x"
+    echo "- Alpine 3.20.x → 3.25.x"  
+    echo "- Alpine 3.21.x → 3.25.x"
+    echo "- Alpine 3.22.x → 3.25.x"
+    echo "- Alpine 3.23.x → 3.25.x"
+    echo "- Alpine 3.24.x → 3.25.x"
     echo ""
-    echo "Alpine 3.24.0 主要更新:"
-    echo "- Linux kernel 6.18 LTS"
-    echo "- GRUB 2.14 (升級後需執行 grub-install)"
-    echo "- GCC 15.2, LLVM 22, Rust 1.96"
-    echo "- Node.js 24.16 LTS, Go 1.26"
-    echo "- COSMIC 桌面環境 (社群套件庫)"
+    echo "Alpine 3.25.0 主要更新:"
+    echo "- Linux kernel 7.3 (linux-lts 自 6.18 升級，樹莓派維持 6.18)"
+    echo "- GRUB 2.16 (升級後需執行 grub-install)"
+    echo "- PostgreSQL 19 為預設版，PostgreSQL 16 已移除 (需先遷移)"
+    echo "- LLVM 23, Rust 1.100, Go 1.27"
+    echo "- Node.js 26.13 LTS, GNOME 51, KDE Plasma 6.8, COSMIC 1.12"
     echo ""
     echo "注意事項:"
     echo "- 請確保有穩定的網路連線"
@@ -547,6 +574,7 @@ show_usage() {
     echo "- 建議在升級前備份重要資料"
     echo "- 升級完成後務必重新啟動系統"
     echo "- GRUB 使用者升級後務必執行 grub-install"
+    echo "- PostgreSQL 16 使用者請先遷移到 17/18/19（3.25 已移除 PG16）"
     echo "- 整個升級過程可能需要 30-60 分鐘"
 }
 
